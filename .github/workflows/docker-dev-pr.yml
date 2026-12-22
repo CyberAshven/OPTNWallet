@@ -78,6 +78,8 @@ jobs:
           # Run the real supervisor as uid 1000 with Tor unreachable: it must
           # fail closed (exit 3) and still record tor_down in the volume.
           vol="optn-smoke-fusion-data-${GITHUB_RUN_ID}"
+          cleanup() { docker volume rm "$vol" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
           docker volume create "$vol" >/dev/null
           code=0
           docker run --rm --user 1000:1000 \
@@ -90,7 +92,6 @@ jobs:
           test "$code" -eq 3
           docker run --rm -v "$vol":/optn-data optn-docker-dev:pr \
             cat /optn-data/fusion-lab.health.json | grep -F '"status": "tor_down"'
-          docker volume rm "$vol" >/dev/null
 
       - name: npm ci + test:core inside image
         if: steps.docker.outputs.run_build == 'true'

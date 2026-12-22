@@ -1087,7 +1087,7 @@ export function fusionScalarSum(packed) {
  * request in, a JSON selection out, coins named by outpoint.
  *
  * The selection's random draws come from the host's `crypto.getRandomValues`
- * through getrandom's `js` backend, so no caller supplies them. A host
+ * through getrandom's `wasm_js` backend, so no caller supplies them. A host
  * without secure randomness gets an error, never a selection.
  * @param {string} request_json
  * @returns {string}
@@ -2100,6 +2100,9 @@ function __wbg_get_imports() {
             const ret = arg0.crypto;
             return ret;
         },
+        __wbg_getRandomValues_436a51d0629d84e1: function() { return handleError(function (arg0, arg1) {
+            globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
+        }, arguments); },
         __wbg_getRandomValues_c44a50d8cfdaebeb: function() { return handleError(function (arg0, arg1) {
             arg0.getRandomValues(arg1);
         }, arguments); },

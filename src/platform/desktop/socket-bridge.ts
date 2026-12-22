@@ -27,15 +27,16 @@ function webviewSocketAllowed(url: string): boolean {
   }
 }
 
-/** The socket's event channel name, 128 bits from the platform CSPRNG. Every
- *  webview the desktop ships on has getRandomValues, so there is no
- *  Math.random fallback to quietly take over. */
+/**
+ * A fresh name for one socket's Tauri events: 16 bytes from Web Crypto as hex,
+ * within the 8-64 `[A-Za-z0-9-]` that `event_key` in nostr_tor.rs accepts.
+ * Every webview this runs in has getRandomValues, so there is no Math.random
+ * fallback (entropySources.test.ts keeps one from coming back).
+ */
 function eventKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const random = Array.from(bytes, (byte) =>
-    byte.toString(16).padStart(2, '0')
-  ).join('');
-  return `ws-${random}`;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'));
+  return `ws-${hex.join('')}`;
 }
 
 type Listener = ((event: Event) => void) | null;
