@@ -473,7 +473,10 @@ download_and_verify https://example.invalid/plugin plugin "$EXPECTED_SHA"
   });
 
   it('builds both native macOS targets with matching Tor bundles before release', () => {
-    expect(desktopPreviewWorkflow).toContain('platform: macos-latest');
+    // The line end matters: macos-15 alone would also match macos-15-intel.
+    expect(desktopPreviewWorkflow).toMatch(
+      /platform: macos-15\r?\n\s+label: macos-arm64\r?\n/
+    );
     expect(desktopPreviewWorkflow).toContain('target: aarch64-apple-darwin');
     expect(desktopPreviewWorkflow).toContain('tor-target: macos-aarch64');
     expect(desktopPreviewWorkflow).toContain('platform: macos-15-intel');
@@ -544,7 +547,7 @@ download_and_verify https://example.invalid/plugin plugin "$EXPECTED_SHA"
     const leptos = rows.find((row) =>
       row.includes('label: macos-arm64-leptos')
     );
-    expect(leptos).toContain('macos-latest');
+    expect(leptos).toMatch(/^macos-15\r?\n/);
     expect(leptos).toContain('target: aarch64-apple-darwin');
     expect(leptos).toContain(
       'rust-targets: aarch64-apple-darwin,wasm32-unknown-unknown'

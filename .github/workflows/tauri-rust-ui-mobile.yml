@@ -161,7 +161,9 @@ jobs:
 
   ios:
     name: Tauri Leptos iOS
-    runs-on: macos-latest
+    # Apple Silicon like macos-latest, whose queue GitHub often cannot serve and
+    # then cancels the job.
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - name: Checkout
@@ -184,6 +186,10 @@ jobs:
           toolchain: 1.98.1
           targets: wasm32-unknown-unknown,aarch64-apple-ios-sim
           components: rustfmt,clippy
+
+      # The newest Xcode on this image. Its default is the older 16.4.
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
 
       - name: Rust cache
         uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
