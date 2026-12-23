@@ -161,7 +161,7 @@ jobs:
 
   ios:
     name: Tauri Leptos iOS
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
       - name: Checkout
