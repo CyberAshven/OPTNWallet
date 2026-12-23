@@ -20,6 +20,10 @@ on:
       - Desktop Preview
       - Android Preview (Debug APK)
       - Extension Preview
+      - CLI Preview
+      - Tauri Rust UI Targets
+      - Apple Provider
+      - iOS Preview
     types:
       - completed
 
