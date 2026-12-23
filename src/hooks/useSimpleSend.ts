@@ -17,9 +17,11 @@ import {
   selectCustomFeeSatPerByte,
   selectFeeMode,
 } from '../state/slices/preferencesSlice';
-import { SATSINBITCOIN, TOKEN_OUTPUT_SATS } from '../utils/constants';
+import { SATSINBITCOIN } from '../utils/constants';
+import { minTokenOutputSats } from '../utils/tokenOutputSats';
 import UTXOService from '../services/UTXOService';
 import { outpointKey } from '../platform/desktop/CoinLabelService';
+import { toTokenAwareCashAddress } from '../utils/cashAddress';
 import { applySpendOnlyFusedPolicy } from '../platform/desktop/fusionSpendPolicy';
 import {
   assertCoinHoldScope,
@@ -57,8 +59,12 @@ import {
 import { finalizeRpaPayment, makeRpaDummyAddress } from '../services/RpaSender';
 import KeyService from '../services/KeyService';
 import { secp256k1 } from '@bitauth/libauth';
-
-const DEFAULT_TOKEN_OUTPUT_BCH = (TOKEN_OUTPUT_SATS / SATSINBITCOIN).toFixed(8);
+import {
+  getUiFixtureReview,
+  getUiFixtureUtxos,
+  isUiFixtureEnabled,
+  uiFixtureScenario,
+} from '../ui-fixtures/fixtureData';
 
 export default function useSimpleSend() {
   // Redux
@@ -197,6 +203,14 @@ export default function useSimpleSend() {
     setWalletUtxosLoaded(false);
     (async () => {
       if (!walletId) return;
+      if (isUiFixtureEnabled()) {
+        if (!cancelled) {
+          setDbUtxos(homeBchUtxos);
+          setTokenUtxos([]);
+          setWalletUtxosLoaded(true);
+        }
+        return;
+      }
       // Paint the same coins Home already shows, then overlay SQL so Send
       // cannot briefly look like "only the receive UTXOs".
       if (!cancelled && homeBchUtxos.length > 0) {
@@ -228,6 +242,13 @@ export default function useSimpleSend() {
   // outbound tracker, so unconfirmed change remains spendable after a refresh.
   const refreshBchUtxos = useCallback(async (): Promise<UTXO[]> => {
     if (!walletId) return [];
+
+    if (isUiFixtureEnabled()) {
+      const fixtureUtxos = mergeSpendableBchUtxos(homeBchUtxos, []);
+      setDbUtxos(fixtureUtxos);
+      setWalletUtxosLoaded(true);
+      return fixtureUtxos;
+    }
 
     const walletAddresses = addresses
       .map(({ address }) => address)
@@ -352,6 +373,10 @@ export default function useSimpleSend() {
           setTokenChangeAddress(selectedChangeAddress || '');
           return;
         }
+        if (isUiFixtureEnabled()) {
+          setTokenChangeAddress(selectedChangeAddress);
+          return;
+        }
         const mgr = AddressManager();
         const tokenAddr = await mgr.fetchTokenAddress(
           walletId,
@@ -383,9 +408,7 @@ export default function useSimpleSend() {
   >('bch');
   const [amountBchState, setAmountBchState] = useState<string>('');
   const [amountUsdState, setAmountUsdState] = useState<string>('');
-  const [tokenOutputBchState, setTokenOutputBchState] = useState<string>(
-    DEFAULT_TOKEN_OUTPUT_BCH
-  );
+  const [tokenOutputBchState, setTokenOutputBchState] = useState<string>('');
 
   // Flow
   const [mode, setMode] = useState<SimpleSendMode>('idle');
@@ -437,6 +460,74 @@ export default function useSimpleSend() {
     [tokenUtxos]
   );
   const selectedTokenDecimals = tokenDecimalsByCategory[selectedCategory] ?? 0;
+
+  // The dust helper reads CashAddr only; a legacy recipient is rejected at
+  // review instead of being handed to it during render.
+  const tokenOutputRecipient =
+    parsedRecipient.isValidAddress && parsedRecipient.isCashAddress
+      ? normalizedRecipient
+      : '';
+
+  const [previewHeldOutpoints, setPreviewHeldOutpoints] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  useEffect(() => {
+    let cancelled = false;
+    readScopedCoinHolds(holdScope)
+      .then((held) => {
+        if (!cancelled) setPreviewHeldOutpoints(held);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewHeldOutpoints(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [holdScope]);
+
+  // A token output carries its own dust threshold, which the commitment and
+  // the fungible amount grow. Size against the coin the send would pick, so a
+  // frozen NFT is not used for the preview while review would skip it.
+  const tokenOutputMinSats = useMemo(() => {
+    if (assetType === 'bch' || !selectedCategory || !tokenOutputRecipient) {
+      return 0;
+    }
+    if (assetType === 'nft') {
+      const nftUtxo = selectNftInput(selectedCategory, tokenUtxos, {
+        preferConfirmed: false,
+        commitmentHex: selectedNftCommitment || undefined,
+        heldOutpoints: previewHeldOutpoints,
+      });
+      if (!nftUtxo?.token) return 0;
+      return Number(
+        minTokenOutputSats({
+          recipientAddress: tokenOutputRecipient,
+          token: nftUtxo.token,
+        })
+      );
+    }
+    return Number(
+      minTokenOutputSats({
+        recipientAddress: tokenOutputRecipient,
+        token: {
+          category: selectedCategory,
+          amount: parseDecimalAmountToAtomic(
+            amountToken,
+            selectedTokenDecimals
+          ),
+        },
+      })
+    );
+  }, [
+    assetType,
+    selectedCategory,
+    selectedNftCommitment,
+    selectedTokenDecimals,
+    amountToken,
+    tokenUtxos,
+    tokenOutputRecipient,
+    previewHeldOutpoints,
+  ]);
 
   const setAmountBch = useCallback(
     (nextValue: string) => {
@@ -523,7 +614,7 @@ export default function useSimpleSend() {
     setAmountBchState('');
     setAmountUsdState('');
     setAmountDisplayModeState('bch');
-    setTokenOutputBchState(DEFAULT_TOKEN_OUTPUT_BCH);
+    setTokenOutputBchState('');
     setSelectedCategory('');
     setAmountToken('');
     setSelectedNftCommitment('');
@@ -545,8 +636,41 @@ export default function useSimpleSend() {
       window.requestAnimationFrame(() => resolve());
     });
     try {
+      if (isUiFixtureEnabled() && uiFixtureScenario() === 'send-error') {
+        setError(
+          'Unable to build BCH send with one free candidate totaling 10,000 sats.'
+        );
+        setMode('error');
+        return;
+      }
+
+      if (isUiFixtureEnabled() && uiFixtureScenario() === 'send-review') {
+        const targetSats = parseAmountToSats(
+          amountBch || parsedRecipient.amountRaw || ''
+        );
+        if (targetSats <= 0) {
+          setError('Amount must be greater than 0.');
+          setMode('error');
+          return;
+        }
+        const fixtureInputs = Object.values(getUiFixtureUtxos())
+          .flat()
+          .filter((utxo) => !utxo.token);
+        setSelectedForTx(fixtureInputs.slice(0, 1));
+        setReview(
+          getUiFixtureReview(
+            normalizedRecipient,
+            amountBch || parsedRecipient.amountRaw || '',
+            selectedChangeAddress || undefined
+          )
+        );
+        setMode('review');
+        return;
+      }
+
       assertCoinHoldScope(holdScope);
       setReviewScope(holdScope);
+
       const rpaBlockReason = getRpaSendBlockReason(recipient, currentNetwork);
       if (rpaBlockReason) {
         setError(rpaBlockReason);
@@ -585,6 +709,11 @@ export default function useSimpleSend() {
           setError(
             'Please enter a valid destination address for this network.'
           );
+          setMode('error');
+          return;
+        }
+        if (assetType !== 'bch' && !parsedRecipient.isCashAddress) {
+          setError('Token sends require a CashAddr recipient.');
           setMode('error');
           return;
         }
@@ -708,14 +837,6 @@ export default function useSimpleSend() {
         return;
       }
 
-      if (tokenOutputSats < TOKEN_OUTPUT_SATS) {
-        setError(
-          `CashToken output value must be at least ${TOKEN_OUTPUT_SATS} sats.`
-        );
-        setMode('error');
-        return;
-      }
-
       // ===== FT (single category) =====
       if (assetType === 'ft') {
         if (!selectedCategory) {
@@ -732,6 +853,27 @@ export default function useSimpleSend() {
           setMode('error');
           return;
         }
+
+        // Size the output that will actually be built. A blank field means
+        // the computed minimum; a typed value below it must fail rather than
+        // be silently raised.
+        const ftMinSats = Number(
+          minTokenOutputSats({
+            recipientAddress: toTokenAwareCashAddress(normalizedRecipient),
+            token: { category: selectedCategory, amount: tokAmt },
+          })
+        );
+        if (tokenOutputBch.trim() !== '' && tokenOutputSats < ftMinSats) {
+          setError(
+            `CashToken output value must be at least ${ftMinSats} sats.`
+          );
+          setMode('error');
+          return;
+        }
+        const effectiveTokenOutputSats =
+          tokenOutputBch.trim() === ''
+            ? ftMinSats
+            : Math.max(tokenOutputSats, ftMinSats);
 
         const { tokenInputs } = selectTokenFtInputs(
           selectedCategory,
@@ -766,7 +908,7 @@ export default function useSimpleSend() {
           recipient: normalizedRecipient,
           selectedCategory,
           amountToken,
-          tokenOutputSats,
+          tokenOutputSats: effectiveTokenOutputSats,
           tokenChangeAddress,
           selectedChangeAddress,
           dbUtxos: feePool,
@@ -826,11 +968,38 @@ export default function useSimpleSend() {
           return;
         }
 
+        // Compute against the revealed NFT output, not the render-time
+        // preview: holds can change between preview and review.
+        const nftMinSats = Number(
+          minTokenOutputSats({
+            recipientAddress: toTokenAwareCashAddress(normalizedRecipient),
+            token: {
+              category: nftInput.token!.category,
+              amount: 0n,
+              nft: {
+                capability: nftInput.token!.nft!.capability,
+                commitment: nftInput.token!.nft!.commitment,
+              },
+            },
+          })
+        );
+        if (tokenOutputBch.trim() !== '' && tokenOutputSats < nftMinSats) {
+          setError(
+            `CashToken output value must be at least ${nftMinSats} sats.`
+          );
+          setMode('error');
+          return;
+        }
+        const effectiveTokenOutputSats =
+          tokenOutputBch.trim() === ''
+            ? nftMinSats
+            : Math.max(tokenOutputSats, nftMinSats);
+
         const feePlanner = createSimpleSendPlanner({
           recipient: normalizedRecipient,
           selectedCategory,
           amountToken,
-          tokenOutputSats,
+          tokenOutputSats: effectiveTokenOutputSats,
           tokenChangeAddress,
           selectedChangeAddress,
           dbUtxos: feePool,
@@ -880,6 +1049,7 @@ export default function useSimpleSend() {
     assetType,
     selectedCategory,
     amountToken,
+    tokenOutputBch,
     tokenOutputSats,
     selectedTokenDecimals,
     selectedNftCommitment,
@@ -887,6 +1057,7 @@ export default function useSimpleSend() {
     selectedChangeAddress,
     parsedRecipient.amountRaw,
     parsedRecipient.isValidAddress,
+    parsedRecipient.isCashAddress,
     loadSpendableBchUtxos,
     tokenChangeAddress,
     applyCoinControl,
@@ -1013,6 +1184,11 @@ export default function useSimpleSend() {
 
   const doSend = useCallback(async () => {
     if (!review) return;
+    if (isUiFixtureEnabled()) {
+      setError('The UI fixture is display-only; no transaction was signed.');
+      setMode('error');
+      return;
+    }
     // Software path needs a signed rawTx from review. Hardware path signs on device now.
     if (!isHardwareWallet && !review.rawTx) return;
     try {
@@ -1162,6 +1338,7 @@ export default function useSimpleSend() {
     selectedTokenDecimals,
     tokenOutputBch,
     setTokenOutputBch,
+    tokenOutputMinSats,
     selectedNftCommitment,
     setSelectedNftCommitment,
 
