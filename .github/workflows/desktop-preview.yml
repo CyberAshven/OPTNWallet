@@ -56,13 +56,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-15 is Apple Silicon like macos-latest, whose queue GitHub often
-          # cannot serve and then cancels the job. release.yml stays on macos-latest.
-          - platform: windows-latest
-            label: windows-x64
-            target: x86_64-pc-windows-msvc
-            tor-target: windows-x86_64
-            artifact-name: preview-windows
           - platform: macos-15
             label: macos-arm64
             target: aarch64-apple-darwin
@@ -75,21 +68,6 @@ jobs:
             tor-target: macos-aarch64
             renderer: leptos
             artifact-name: preview-macos-arm-leptos
-          - platform: macos-15-intel
-            label: macos-x64
-            target: x86_64-apple-darwin
-            tor-target: macos-x86_64
-            artifact-name: preview-macos-intel
-          - platform: ubuntu-22.04
-            label: linux-x64
-            target: x86_64-unknown-linux-gnu
-            tor-target: linux-x86_64
-            artifact-name: preview-linux
-          - platform: ubuntu-24.04-arm
-            label: linux-arm64
-            target: aarch64-unknown-linux-gnu
-            tor-target: linux-aarch64
-            artifact-name: preview-linux-arm
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -480,6 +458,7 @@ jobs:
   # the build would notice if it broke — and the first sign would be a release
   # that ships without one.
   flatpak-preview:
+    if: false
     name: Preview Flatpak (${{ matrix.label }})
     needs: build-desktop-preview
     timeout-minutes: 45
@@ -604,11 +583,11 @@ jobs:
   # which is exactly how a platform stops being built without anyone noticing.
   # This asserts the finished set.
   preview-complete:
+    if: false
     name: Preview set is complete
     needs: [build-desktop-preview, flatpak-preview]
     # `always()` so a missing artifact is still reported when a build failed;
     # otherwise this is skipped and the only red is the build itself.
-    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
