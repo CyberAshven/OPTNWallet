@@ -32,6 +32,10 @@ fn run_cli(directory: &Path, args: &[&str], input: &str) -> Output {
 }
 
 fn run_cli_at(directory: &Path, args: &[&str], input: &str, port: u16) -> Output {
+    run_cli_within(directory, args, input, port, 1)
+}
+
+fn run_cli_within(directory: &Path, args: &[&str], input: &str, port: u16, seconds: u32) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_optn"))
         .args(["--network", "chipnet", "--json", "--wallet-directory"])
         .arg(directory)
@@ -44,7 +48,7 @@ fn run_cli_at(directory: &Path, args: &[&str], input: &str, port: u16) -> Output
             &port.to_string(),
             "--no-tls",
             "--timeout",
-            "1",
+            &seconds.to_string(),
         ])
         .args(args)
         .env("OPTN_POLICY", "full")
@@ -739,8 +743,9 @@ fn managed_spend_refuses_without_shared_runtime_coin_freshness() {
     let directory = test_directory();
     fixture(directory.path(), "public.optn", 0);
     let destination = address(0);
-    // A server that hangs up at once, so the rescan fails at once. A refused
-    // loopback connect takes about 2 s on Windows, longer than the 1 s timeout.
+    // A server that hangs up at once, so the rescan fails at once. The full gap
+    // scan can take more than 1 s on a slow CI machine, so this test has the
+    // 30 s a send has by default and never meets the time limit instead.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -748,7 +753,7 @@ fn managed_spend_refuses_without_shared_runtime_coin_freshness() {
             drop(stream);
         }
     });
-    let output = run_cli_at(
+    let output = run_cli_within(
         directory.path(),
         &[
             "--wallet",
@@ -761,6 +766,7 @@ fn managed_spend_refuses_without_shared_runtime_coin_freshness() {
         ],
         "old-password\n",
         port,
+        30,
     );
     // A saved wallet spends only from a fresh sync on the shared stack. With
     // no route to refresh it, the spend is refused before anything is built.
