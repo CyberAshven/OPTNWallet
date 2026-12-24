@@ -18,9 +18,9 @@ import {
 } from '../wasm/optn-core';
 
 /**
- * The core takes the network by name, and `Network`'s values are the names
- * it parses (mainnet, chipnet, testnet3, testnet4), so every network reaches
- * Rust as itself rather than being folded into chipnet.
+ * The core takes the network as a string and parses every Network name
+ * (testnet3 and testnet4 included), so the name crosses unchanged rather than
+ * every test chain becoming chipnet.
  */
 function coreNetwork(network: Network): string {
   return network;

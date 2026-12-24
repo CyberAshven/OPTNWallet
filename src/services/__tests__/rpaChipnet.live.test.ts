@@ -35,7 +35,7 @@ import {
 import { hash160 } from '@cashscript/utils';
 import {
   ElectrumNetworkProvider,
-  HashType,
+  SighashType,
   SignatureTemplate,
   TransactionBuilder,
 } from 'cashscript';
@@ -276,9 +276,10 @@ describe.skipIf(!enabled)('RPA on chipnet', () => {
         txid: txid as string,
         vout: matches[0].outputIndex,
         satoshis: BigInt(paySats),
+        lockingBytecode: binToHex(stealthSource.lockingBytecode),
         unlocker: new SignatureTemplate(
           spendPrivkey,
-          HashType.SIGHASH_ALL
+          SighashType.SIGHASH_ALL
         ).unlockP2PKH(),
       },
     ]);
